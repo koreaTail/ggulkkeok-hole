@@ -20,6 +20,17 @@ button{font-size:26px;font-weight:900;padding:16px 34px;border:0;border-radius:2
 button.alt{background:#8fd3ff;box-shadow:0 6px 0 #4a9fd0}
 button:active{transform:translateY(4px);box-shadow:0 2px 0 #c9a21b}
 .hidden{display:none!important}
+#players{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:92vw}
+.chip{min-width:0;font-size:20px;padding:8px 16px;border-radius:999px;background:#ffffff30;color:#fff;box-shadow:none;border:2px solid #fff6}
+.chip.on{background:#ffd84d;color:#333;border-color:#ffd84d}
+#nameRow{display:flex;gap:8px}
+#nameIn{font-size:20px;padding:8px 12px;border-radius:12px;border:0;width:150px;font-family:inherit}
+#quit{position:fixed;left:12px;bottom:14px;min-width:0;font-size:16px;padding:8px 14px;background:#0006;color:#fff;box-shadow:none}
+#recList{width:min(440px,92vw);max-height:52vh;overflow-y:auto;background:#0004;border-radius:16px;padding:6px 10px;text-align:left;font-size:17px}
+.rec{display:flex;justify-content:space-between;gap:8px;padding:8px 4px;border-bottom:1px solid #fff2}
+.rec:last-child{border-bottom:0}
+.rec .d{opacity:.75;font-size:14px}
+#bestBy{font-size:19px;line-height:1.6}
 </style>
 </head>
 <body>
@@ -32,10 +43,21 @@ button:active{transform:translateY(4px);box-shadow:0 2px 0 #c9a21b}
   <div class="big">🕳️</div>
   <h1>꿀꺽 구멍</h1>
   <p>손가락으로 구멍을 움직여요.<br>작은 것부터 꿀꺽! 점점 커져서 큰 건물까지!</p>
+  <p style="font-size:18px">누가 해요?</p>
+  <div id="players"></div>
+  <div id="nameRow" class="hidden"><input id="nameIn" maxlength="8" placeholder="이름"><button id="nameOk" class="chip on">추가</button></div>
   <button id="btnTime">⏱ 2분 30초 도전</button>
   <button id="btnFree" class="alt">🌈 자유 놀이</button>
-  <p id="bestTxt" style="font-size:16px;opacity:.85"></p>
+  <button id="btnRec" class="chip">📜 기록 보기</button>
 </div>
+
+<div id="rec" class="screen hidden" style="background:#000c">
+  <h1>📜 기록</h1>
+  <div id="bestBy"></div>
+  <div id="recList"></div>
+  <button id="btnRecBack" class="alt">돌아가기</button>
+</div>
+<button id="quit" class="hidden">✕ 그만하기</button>
 
 <div id="end" class="screen hidden">
   <div class="big" id="endEmoji">🎉</div>
@@ -181,32 +203,66 @@ function start(m){
   cam.x=cam.y=WORLD/2;cam.s=targetScale();
   score=0;eaten=0;timeLeft=TIME;lvl=lvlOf(hole.r);pops=[];
   state='play';
-  show('menu',false);show('end',false);show('hud',true);show('barWrap',true);
+  show('menu',false);show('end',false);show('hud',true);show('barWrap',true);show('quit',true);quitting=false;
   document.getElementById('time').style.visibility=m==='time'?'visible':'hidden';
   toast('작은 것부터 꿀꺽! 🌼🍎⚽');
 }
+let quitting=false;
 function finish(all){
   state='end';
-  const best=getBest();
-  const nb=mode==='time'&&score>best;
-  if(nb){try{localStorage.setItem('ggul_best',score);}catch(e){}}
+  show('quit',false);toastT=0;document.getElementById('toast').style.opacity=0;
+  const best=bestOf(cur);
+  const nb=mode==='time'&&score>best&&best>0;
+  if(score>0){records.push({d:Date.now(),n:cur,m:mode,sc:score,ea:eaten,lv:lvl});if(records.length>300)records=records.slice(-300);save('ggul_records',records);}
   document.getElementById('endEmoji').textContent=all?'🏆':(nb?'🥇':'🎉');
-  document.getElementById('endTitle').textContent=all?'도시를 전부 먹었어!':'시간 끝!';
-  document.getElementById('endTxt').innerHTML=`⭐ 점수 <b>${score}</b><br>꿀꺽한 물건 <b>${eaten}</b>개 · 크기 <b>Lv ${lvl}</b>`+(nb?'<br>🥇 최고 기록!':'');
+  document.getElementById('endTitle').textContent=all?'도시를 전부 먹었어!':(quitting?'잘했어!':'시간 끝!');
+  document.getElementById('endTxt').innerHTML=`⭐ 점수 <b>${score}</b><br>꿀꺽한 물건 <b>${eaten}</b>개 · 크기 <b>Lv ${lvl}</b>`+(nb?`<br>🥇 ${esc(cur)} 새 최고 기록!`:'')+(mode==='time'&&!nb&&best?`<br><span style="opacity:.8">${esc(cur)} 최고 ${best}점</span>`:'');
   show('end',true);
   levelSound();
 }
 function show(id,v){document.getElementById(id).classList.toggle('hidden',!v);}
 let toastT=0;
 function toast(txt){const t=document.getElementById('toast');t.textContent=txt;t.style.opacity=1;toastT=1.8;}
-function getBest(){try{return +(localStorage.getItem('ggul_best')||0);}catch(e){return 0;}}
-function refreshBest(){const b=getBest();document.getElementById('bestTxt').textContent=b?`🥇 최고 점수 ${b}`:'';}
-refreshBest();
+// ---- 기록 (이 기기에 저장) ----
+function load(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+let players=load('ggul_players',[]),cur=load('ggul_cur','');
+let records=load('ggul_records',[]);
+// 예전 최고점수 옮겨오기
+try{const ob=+(localStorage.getItem('ggul_best')||0);if(ob&&!records.length){records.push({d:Date.now(),n:'',m:'time',sc:ob,ea:0,lv:0});save('ggul_records',records);}}catch(e){}
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function bestOf(n){let b=0;for(const r of records)if(r.m==='time'&&r.n===n&&r.sc>b)b=r.sc;return b;}
+function renderPlayers(){
+  const box=document.getElementById('players');box.innerHTML='';
+  const mk=(label,on,fn)=>{const b=document.createElement('button');b.className='chip'+(on?' on':'');b.textContent=label;b.onclick=fn;box.appendChild(b);};
+  for(const n of players)mk(n,n===cur,()=>{cur=n;save('ggul_cur',cur);renderPlayers();});
+  mk('＋ 이름',false,()=>{show('nameRow',true);document.getElementById('nameIn').focus();});
+}
+function addName(){
+  const i=document.getElementById('nameIn'),n=i.value.trim();
+  if(n){if(!players.includes(n))players.push(n);cur=n;save('ggul_players',players);save('ggul_cur',cur);}
+  i.value='';show('nameRow',false);renderPlayers();
+}
+document.getElementById('nameOk').onclick=addName;
+document.getElementById('nameIn').addEventListener('keydown',e=>{if(e.key==='Enter')addName();});
+function fmtDate(t){const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;}
+function renderRecords(){
+  const names=[...new Set([...players,...records.map(r=>r.n)])];
+  const lines=names.map(n=>{const b=bestOf(n);return b?`🥇 ${esc(n||'이름 없음')} <b>${b}</b>점`:'';}).filter(Boolean);
+  document.getElementById('bestBy').innerHTML=lines.length?'<b>⏱ 도전 최고 점수</b><br>'+lines.join('<br>'):'아직 기록이 없어요. 한 판 해 볼까요?';
+  const list=document.getElementById('recList');
+  list.innerHTML=records.slice().reverse().slice(0,50).map(r=>`<div class="rec"><span>${esc(r.n||'—')} · ${r.m==='time'?'⏱':'🌈'} ${r.lv?'Lv '+r.lv:''}${r.ea?' · '+r.ea+'개':''}<br><span class="d">${fmtDate(r.d)}</span></span><b>⭐ ${r.sc}</b></div>`).join('');
+  list.classList.toggle('hidden',!records.length);
+}
+document.getElementById('btnRec').onclick=()=>{renderRecords();show('menu',false);show('rec',true);};
+document.getElementById('btnRecBack').onclick=()=>{show('rec',false);show('menu',true);};
+renderPlayers();
 
 document.getElementById('btnTime').onclick=()=>start('time');
 document.getElementById('btnFree').onclick=()=>start('free');
 document.getElementById('btnAgain').onclick=()=>start(mode);
-document.getElementById('btnHome').onclick=()=>{state='menu';show('end',false);show('hud',false);show('barWrap',false);show('menu',true);refreshBest();};
+document.getElementById('btnHome').onclick=()=>{state='menu';show('end',false);show('hud',false);show('barWrap',false);show('menu',true);renderPlayers();};
+document.getElementById('quit').onclick=()=>{if(state==='play'){quitting=true;finish(false);}};
 
 // ---- 조작: 화면 어디든 누르고 끌기 ----
 let joy=null;const keys={};
